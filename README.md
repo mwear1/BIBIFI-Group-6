@@ -158,10 +158,10 @@ The API accepts and returns JSON. Protected endpoints require a valid login sess
 | `GET`  | `/healthz`                           | Public                  | Health/status JSON response                      |
 | `GET`  | `/api/persons`                       | Employee, Administrator | List active tracked people                       |
 | `GET`  | `/api/rooms`                         | Employee, Administrator | List active rooms                                |
-| `GET`  | `/api/occupancy/rooms`                | Employee, Administrator | Occupancy summaries for active rooms            |
-| `PUT`  | `/api/admin/users/{user_id}`          | Administrator           | Update account username, contact fields, or password |
+| `GET`  | `/api/occupancy/rooms`               | Employee, Administrator | Occupancy summaries for active rooms            |
+| `PUT`  | `/api/admin/users/{user_id}`         | Administrator           | Update account username, contact fields, or password |
 | `POST` | `/api/auth/login`                    | Public                  | Log in with `username` and `password`           |
-| `POST` | `/api/auth/logout`                   | Authenticated           | Revoke the current session                      |
+| `POST` | `/api/auth/logout`                   | Authenticated           | Revoke all sessions belonging to the authenticated user |
 | `GET`  | `/api/auth/me`                       | Authenticated           | View the current user's account                 |
 | `GET`  | `/api/occupancy/gallery`             | Employee, Administrator | View current gallery occupants                  |
 | `GET`  | `/api/occupancy/rooms/{room_id}`     | Employee, Administrator | View current occupants of a room                |
@@ -185,7 +185,7 @@ The API accepts and returns JSON. Protected endpoints require a valid login sess
 | `POST` | `/api/admin/persons/{person_id}/enable` | Administrator         | Re-enable a tracked person                      |
 | `GET`  | `/api/admin/audit-logs`              | Administrator           | View recent audit records                       |
 
-The event history endpoint accepts optional person_id, room_id, event_type, date_from, date_to, page, and limit query parameters. Dates use YYYY-MM-DD, must be supplied together, and may span at most 366 days. Pages range from 1 to 10000. The limit must be between 1 and 500; it defaults to 100.
+The event history endpoint accepts optional person_id, room_id, event_type, date_from, date_to, page, and limit query parameters. Dates use YYYY-MM-DD, must be supplied together, and may span at most 366 days. Pages range from 1 to 10000. The limit must be between 1 and 500; it defaults to 100. Date filtering uses inclusive start-of-day and end-of-day boundaries to prevent overflow when processing the maximum supported date.
 
 The user creation endpoint accepts `username`, `password`, `role`, and optional `full_name` and `email` fields. Passwords must be 12-1024 characters. Valid roles are `Guest`, `Employee`, and `Administrator`.
 
@@ -210,8 +210,9 @@ Authentication failures return a generic username/password error. Login throttli
 - Password hashes instead of plaintext passwords.
 - Server-side authentication and role checks.
 - Random session tokens with only token hashes stored in the database.
-- Absolute and idle session expiration; revocation on logout, account disablement, password change, or role change.
-- HttpOnly and SameSite=Lax session cookies; production startup requires a 32-character signing key and Secure cookies.
+- Absolute and idle session expiration, account-wide session revocation on logout, account disablement, password changes, and role changes.
+- Overflow-safe date range processing for event history queries.
+- Serialized person and room activation-state changes to prevent race conditions with concurrent movement requests.- HttpOnly and SameSite=Lax session cookies; production startup requires a 32-character signing key and Secure cookies.
 - Content Security Policy, frame protection, MIME sniffing protection, referrer policy, restricted browser permissions, and production HSTS headers.
 - Authenticated API responses are marked Cache-Control: no-store.
 - Persistent login throttling: five failures per client address per 15-minute window, with a 15-minute cooldown; only an HMAC of the address is stored.
@@ -298,7 +299,7 @@ The tests use temporary in-memory SQLite databases and do not modify the develop
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-The current automated test suite contains 73 passing tests.
+The current automated test suite contains 77 passing tests.
 
 Current tests cover:
 
@@ -307,9 +308,13 @@ Current tests cover:
 - CSRF enforcement for state-changing requests.
 - Ensuring movement records use the authenticated actor, not a caller-supplied user ID.
 - Logout revocation, including rejection of a replayed old cookie.
-- Session revocation after account disablement, role changes, expiration, and logout.
+- Multiple simultaneous login sessions are supported. Logging out from any session revokes all active sessions belonging to the authenticated user. Account disablement, password changes, and role changes also revoke affected sessions.
 - Role-matrix checks, privilege-field allowlisting, SQL-injection payload handling, XSS-safe rendering, security headers, information-disclosure handling, production-cookie configuration, and append-only audit behavior.
 - Database schema and seed data, business-logic validation, valid movement sequences, event ordering, audit logging, and database constraints.
+- Maximum supported date range processing without arithmetic overflow or HTTP 500 responses.
+- Concurrent person disablement and gallery entry.
+- Concurrent room disablement and room entry.
+- Account-wide session revocation across multiple authenticated clients.
 
 ## Known Limitations
 
